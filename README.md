@@ -25,17 +25,32 @@ the sensor feels, in your web browser.
 
 ## What you need
 
-- A **Seeed Studio XIAO nRF54LM20A Sense**, version 1 (V1)
+- A **supported board** from the list below
 - A **USB cable** that carries data, not only power
 - A **computer** with **Google Chrome** or Microsoft Edge (Safari and Firefox won't work)
 
 You don't need to write any code.
 
+### Supported boards
+
+The board needs a motion sensor, which only the **Sense** boards have.
+
+| Board | Does it work? |
+|---|---|
+| XIAO nRF54LM20A Sense, version 1 | ✅ Yes |
+| XIAO nRF54L15 Sense | 🧪 Should work, not yet tried on a real board |
+| XIAO nRF52840 Sense | 🧪 Should work, not yet tried on a real board |
+| XIAO MG24 Sense | ⏳ Not yet |
+| XIAO nRF54LM20A Sense, version 2 | ⏳ Not yet |
+| Every other XIAO | ❌ No motion sensor |
+
+**Not sure which one you have?** Plug it in, open the dashboard and press **Check my board**.
+
 ## Get started
 
 **1. [Open the dashboard](https://kapilvetrivel.github.io/imu-dashboard/)** in Google Chrome.
 
-**2. Plug in the board and press "Install firmware".** This puts the dashboard's program on
+**2. Plug in the board, press "Install firmware" and pick your board.** This puts the dashboard's program on
 the board, replacing what was there. You only do it once per board, and it takes a few seconds.
 
 **3. Press "USB cable"** and choose your board.

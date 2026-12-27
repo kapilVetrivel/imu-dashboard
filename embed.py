@@ -1,4 +1,4 @@
-"""Puts the path tracer, the firmware installer, the built firmware, the version and the
+"""Puts the path tracer, the firmware installers, the board list, the built firmware, the version and the
 licenses into xiao-imu-dashboard.html, which must stay a single file."""
 import base64
 import json
@@ -9,7 +9,11 @@ from pathlib import Path
 ROOT = Path(__file__).parent
 PAGE = ROOT / "xiao-imu-dashboard.html"
 FIRMWARE = ROOT / "firmware"
-HEX = FIRMWARE / ".pio/build/seeed-xiao-nrf54lm20a/firmware.hex"
+BOARDS = {  # the board's name in the page: its build, where that starts in the chip's memory, its settings
+    "nrf54lm20a": ("seeed-xiao-nrf54lm20a", 0, "xiao_nrf54lm20a_*"),
+    "nrf54l15": ("seeed-xiao-nrf54l15", 0, "xiao_nrf54l15_*"),
+    "nrf52840": ("seeed-xiao-nrf52840-sense", 0x27000, "xiao_ble_*"),
+}
 
 
 def read_hex(path):
@@ -37,19 +41,27 @@ def put(html, name, code):
     return head + start + code.rstrip() + "\n" + end + tail
 
 
-sources = [*FIRMWARE.glob("src/*"), *FIRMWARE.glob("zephyr/*"), FIRMWARE / "platformio.ini"]
-if not HEX.exists() or any(s.stat().st_mtime > HEX.stat().st_mtime for s in sources):
+shared = [f for d in ("src", "zephyr") for f in (FIRMWARE / d).glob("*") if f.is_file()] + [FIRMWARE / "platformio.ini"]
+hexes = {kind: FIRMWARE / ".pio/build" / build / "firmware.hex" for kind, (build, *_) in BOARDS.items()}
+if any(not hexes[kind].exists() or s.stat().st_mtime > hexes[kind].stat().st_mtime
+       for kind, (*_, own) in BOARDS.items() for s in [*shared, *FIRMWARE.glob(f"zephyr/boards/{own}")]):
     sys.exit("The firmware build is missing or older than its source. Build it first: "
              "cd firmware && ~/.platformio/penv/bin/pio run")
 
 html = PAGE.read_text()
-for name in ("path/path-tracer.js", "flash/flasher.js"):
+for name in ("path/path-tracer.js", "flash/flasher.js", "flash/serial-installer.js", "flash/boards.js"):
     html = put(html, name, (ROOT / name).read_text().split("if (typeof module")[0])
-image, built = read_hex(HEX), date.fromtimestamp(HEX.stat().st_mtime).isoformat()
-html = put(html, "firmware", f'const FIRMWARE = {{ built: "{built}", size: {len(image)}, data:\n'
-           f'"{base64.b64encode(image).decode()}" }};')
+built = date.fromtimestamp(max(h.stat().st_mtime for h in hexes.values())).isoformat()
+images = {}
+for kind, (_, start, _) in BOARDS.items():
+    whole = read_hex(hexes[kind])
+    if whole[:start].strip(b"\xff"):
+        sys.exit(f"The {kind} firmware would overwrite the board's bootloader.")
+    images[kind] = base64.b64encode(whole[start:]).decode()
+html = put(html, "firmware", f'const FIRMWARE = {{ built: "{built}", images: {{\n'
+           + "".join(f'{kind}: "{data}",\n' for kind, data in images.items()) + "} };")
 about = {"version": (ROOT / "VERSION").read_text().strip(),
          "notices": (ROOT / "LICENSE").read_text() + "\n" + (ROOT / "THIRD-PARTY-NOTICES.txt").read_text()}
 html = put(html, "about", "const ABOUT = " + json.dumps(about).replace("</", "<\\/") + ";")
 PAGE.write_text(html)
-print(f"Version {about['version']}. Embedded {len(image)} bytes of firmware built {built}.")
+print(f"Version {about['version']}. Embedded firmware for {len(images)} boards, built {built}.")

@@ -23,7 +23,15 @@
 
 K_MSGQ_DEFINE(line_queue, LINE_SIZE, QUEUE_LINES, 1);
 
-static const struct gpio_dt_spec led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
+static const struct gpio_dt_spec led = GPIO_DT_SPEC_GET_OR(DT_ALIAS(link_led), gpios, {0}); /* not on every board */
+
+static void show_link(int on)
+{
+	if (led.port != NULL) {
+		(void)gpio_pin_set_dt(&led, on);
+	}
+}
+
 static atomic_t listening;
 static char name[] = CONFIG_BT_DEVICE_NAME " 0000";
 
@@ -49,13 +57,13 @@ static void connected(struct bt_conn *conn, uint8_t err)
 		k_work_submit(&advertise_work);
 		return;
 	}
-	(void)gpio_pin_set_dt(&led, 1);
+	show_link(1);
 }
 
 static void disconnected(struct bt_conn *conn, uint8_t reason)
 {
 	atomic_set(&listening, 0);
-	(void)gpio_pin_set_dt(&led, 0);
+	show_link(0);
 }
 
 /* The connection slot is free again, so the board can be found again. */
@@ -180,7 +188,9 @@ int ble_start(void)
 	size_t count = 1;
 	int ret;
 
-	(void)gpio_pin_configure_dt(&led, GPIO_OUTPUT_INACTIVE);
+	if (led.port != NULL) {
+		(void)gpio_pin_configure_dt(&led, GPIO_OUTPUT_INACTIVE);
+	}
 	(void)bt_nus_cb_register(&nus_callbacks, NULL);
 
 	ret = bt_enable(NULL);

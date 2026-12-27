@@ -11,6 +11,8 @@ trap 'rm -rf "$OUT"' EXIT
   echo "noise: node tests/test-noise.js"
   echo "installer: node flash/test-flasher.js"
   echo "installer in the page: node flash/test-flasher.js xiao-imu-dashboard.html"
+  echo "boards: node flash/test-boards.js"
+  echo "boards in the page: node flash/test-boards.js xiao-imu-dashboard.html"
   echo "path, special cases: STILL=tests/still-knocked.txt ONLY=extra node path/test-path.js $TRIALS"
   for s in 1 2 3 5; do echo "path, $s s: ONLY=main SECONDS=$s node path/test-path.js $TRIALS"; done
   for i in 0 1 2 3 4; do echo "path, pauses $i: ONLY=pauses PART=$i node path/test-path.js $TRIALS"; done

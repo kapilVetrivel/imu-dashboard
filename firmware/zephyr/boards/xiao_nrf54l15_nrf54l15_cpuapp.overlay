@@ -1,0 +1,11 @@
+/* The board's only light is the heartbeat. main() starts the IMU, so that a
+ * failed start can be reported and tried again. */
+&lsm6ds3tr_c {
+	zephyr,deferred-init;
+};
+
+/ {
+	aliases {
+		beat-led = &led0;
+	};
+};

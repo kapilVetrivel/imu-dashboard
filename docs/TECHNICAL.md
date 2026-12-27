@@ -50,7 +50,8 @@ accuracy.
 
 Press "Install firmware" in `xiao-imu-dashboard.html`, plug in a board and choose it. It
 takes about four seconds per board. The firmware is inside the file, so nothing else needs
-to be installed. This is for V1 boards only. An interrupted install can be repeated.
+to be installed. An interrupted install can be repeated. The nRF52840 Sense has no debugger,
+so press its reset button twice first; its own bootloader then takes the firmware.
 
 The page shows each board's Bluetooth name ("XIAO IMU" plus four characters) and keeps a
 calibration for each. Boards with firmware from before 26 December 2026 don't send their
@@ -59,11 +60,11 @@ ID, so install the new firmware on them before calibrating.
 ## Change the firmware
 
 ```bash
-cd firmware && ~/.platformio/penv/bin/pio run -t upload
+cd firmware && ~/.platformio/penv/bin/pio run
 ```
 
 Then run `python3 embed.py` to put the new firmware into `xiao-imu-dashboard.html`. It also
-copies in `path/path-tracer.js` and `flash/flasher.js`.
+copies in `path/path-tracer.js` and the files from `flash/`.
 
 After any change, run every test (it needs Node.js, not the board):
 
@@ -71,8 +72,13 @@ After any change, run every test (it needs Node.js, not the board):
 sh tests/run.sh
 ```
 
-This is for the V1 board (LSM6DS3TR-C IMU, onboard CMSIS-DAP debugger). The V2
-board has a different IMU and upload method and needs its own build.
+One source builds for three boards, all with the LSM6DS3TR-C sensor: nRF54LM20A Sense V1,
+nRF54L15 Sense and nRF52840 Sense. Only the first has been tried on a real board. What differs
+is in `firmware/zephyr/boards/`. The nRF54LM20A Sense V2 has a different sensor and upload method.
+
+To add a board: add its build to `firmware/platformio.ini` and `embed.py`, its name to `BOARDS`
+in `flash/boards.js` (with `tested: false` until it has run on a real one), and its kind to
+`firmware/src/main.c`.
 
 ## Release a new version
 
@@ -90,17 +96,19 @@ new release. The website needs Settings > Pages > Source set to "GitHub Actions"
 
 `firmware/src/imu.c` collects 833 measurements a second in the sensor's own buffer and
 averages every 17, allowing for the board turning meanwhile. `firmware/src/main.c` sends
-the averages, about 49 a second, as checksummed lines, and the board's ID once a second.
+the averages, about 49 a second, as checksummed lines, and the board's ID and kind once a second.
 `dashboard/serve.py` checks them and relays them to `dashboard/index.html`.
 
 `flash/flasher.js` installs firmware from the page: over WebUSB it drives the board's
-CMSIS-DAP debugger to halt the chip, write its memory, read it back and restart it.
+CMSIS-DAP debugger to halt the chip, write its memory, read it back and restart it. The chip's
+part number decides which firmware it gets. `flash/serial-installer.js` does the nRF52840 through
+its bootloader and Web Serial. `flash/boards.js` tells boards apart for "Check my board".
 
 - Range: ±8 g and ±2000 °/s.
 - The board sends uncalibrated values; only `xiao-imu-dashboard.html` can correct them.
 - Keep the rate near 50 Hz unless you re-measure delay. The board's USB serial bridge
   holds data back for seconds when the gaps between lines get short (100 Hz did this).
-- The green LED blinks once a second while data is streaming.
+- An LED blinks once a second while data is streaming.
 - `firmware/src/ble.c` sends the same lines over Bluetooth, using the Nordic UART
   Service, at the same time as USB. Twice a second it
   adds `$SIG,dBm*CK`, the strength at which the board receives the computer, because web

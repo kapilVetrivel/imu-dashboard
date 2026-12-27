@@ -1,14 +1,14 @@
 /* Runs the installer against a simulated board: a CMSIS-DAP debugger with an
-   nRF54LM20A behind it, written from the protocol and chip documents and sharing no
+   nRF54LM20A or nRF54L15 behind it, written from the protocol and chip documents and sharing no
    code with flasher.js.   Run: node test-flasher.js [xiao-imu-dashboard.html] */
 const fs = require("fs");
 
 class FakeBoard {
   constructor(options = {}) {
-    Object.assign(this, { part: 0x054BC20A, locked: false, cutAfter: Infinity, stuckBit: -1, packet: 64, hang: false, inUse: false }, options);
+    Object.assign(this, { part: 0x054BC20A, config: 0x5004E500, size: 0x1FD000, locked: false, cutAfter: Infinity, stuckBit: -1, packet: 64, hang: false, inUse: false }, options);
     this.memory = new Map(); // words
     for (let a = 0; a < 0x30000; a += 4) this.memory.set(a, 0xDEADBEEF);
-    this.regs = new Map([[0x00FFC31C, this.part], [0x00FFC3A4, 0x6142A00F], [0x5004E400, 1], [0xE000EDF0, 0]]);
+    this.regs = new Map([[0x00FFC31C, this.part], [0x00FFC3A4, 0x6142A00F], [this.config - 0x100, 1], [0xE000EDF0, 0]]);
     this.dp = { select: 0, power: 0, sticky: false }; this.csw = 0; this.tar = 0; this.ctrl = {};
     this.halted = false; this.ran = false; this.erased = false; this.commands = 0; this.opened = this.claimed = false; this.line = [];
   }
@@ -88,9 +88,9 @@ class FakeBoard {
   }
   store(a, v) {
     if (a === 0xE000EDF0) { this.halted = !!(v & 2); if (v === 0xA05F0000) this.ran = true; this.released = !(v & 1); }
-    else if (a === 0xE000ED0C && v === 0x05FA0004) { this.halted = !!(this.regs.get(0xE000EDFC) & 1); this.regs.set(0x5004E500, 0); this.csw = 0; }
-    else if (a < 0x1FD000) {
-      if (this.regs.get(0x5004E500) !== 0x101 || !this.halted) { this.dp.sticky = true; return false; }
+    else if (a === 0xE000ED0C && v === 0x05FA0004) { this.halted = !!(this.regs.get(0xE000EDFC) & 1); this.regs.set(this.config, 0); this.csw = 0; }
+    else if (a < this.size) {
+      if (this.regs.get(this.config) !== 0x101 || !this.halted) { this.dp.sticky = true; return false; }
       this.line.push([a, v]); // a 16-byte line is stored only once it is complete
       if ((a & 15) === 12) { for (const [b, w] of this.line) this.memory.set(b, b === this.stuckBit ? (w ^ 1) >>> 0 : w); this.line = []; }
     } else this.regs.set(a, v);
@@ -102,18 +102,20 @@ module.exports = { FakeBoard };
 
 if (require.main === module) (async () => {
   const page = process.argv[2];
-  let api = require("./flasher.js"), image = Uint8Array.from({ length: 5003 }, (_, n) => n * 7 ^ n >> 5);
+  let api = require("./flasher.js"), images = {
+    nrf54lm20a: Uint8Array.from({ length: 5003 }, (_, n) => n * 7 ^ n >> 5), nrf54l15: Uint8Array.from({ length: 4001 }, (_, n) => n * 5 ^ n >> 3) };
   if (page) { // the copy inside the dashboard, with the real firmware
     const html = fs.readFileSync(page, "utf8"), cut = (n) => html.split(`/* >>> ${n} */`)[1].split(`/* <<< ${n} */`)[0];
-    api = new Function(`${cut("flash/flasher.js")}${cut("firmware")} return { installFirmware, FlashError, FIRMWARE };`)();
-    image = new Uint8Array(Buffer.from(api.FIRMWARE.data, "base64"));
+    api = new Function(`${cut("flash/flasher.js")}${cut("firmware")} return { installFirmware, identifyChip, FlashError, FIRMWARE };`)();
+    for (const kind in images) images[kind] = new Uint8Array(Buffer.from(api.FIRMWARE.images[kind], "base64"));
   }
+  const image = images.nrf54lm20a, L15 = { part: 0x00054B15, config: 0x5004B500, size: 0x17D000 };
   let failed = 0;
   const check = (name, ok, note = "") => { console.log(ok ? "PASS" : "FAIL", name, note); if (!ok) failed++; };
   const run = async (options, how) => {
     const board = options instanceof FakeBoard ? options : new FakeBoard(options), steps = [];
     let result, error;
-    try { result = await api.installFirmware(board, image, { ...how, onStep: (s) => { if (steps.at(-1) !== s) steps.push(s); } }); } catch (e) { error = e; }
+    try { result = await api.installFirmware(board, images, { ...how, onStep: (s) => { if (steps.at(-1) !== s) steps.push(s); } }); } catch (e) { error = e; }
     return { board, result, error, steps, code: error?.code };
   };
   const clean = (b) => !b.opened && !b.claimed;
@@ -126,7 +128,15 @@ if (require.main === module) (async () => {
   check("memory after the firmware is untouched", r.board.memory.get(Math.ceil(image.length / 16) * 16) === 0xDEADBEEF);
   r = await run({ packet: 512 });
   check("a debugger with bigger packets works", !r.error && r.board.holds(image), r.error?.message);
-  r = await run({ part: 0x00054B15 });
+  r = await run(L15);
+  check("an nRF54L15 gets its own firmware", !r.error && r.board.holds(images.nrf54l15) && r.result.kind === "nrf54l15" && r.board.released, r.error?.message);
+  r = await run({ ...L15, config: 0x5004E500 });
+  check("the memory controller is the chip's own", !!r.error);
+  let board = new FakeBoard(L15), seen = await api.identifyChip(board);
+  check("checking a board tells its chip and changes nothing", seen.kind === "nrf54l15" && !board.halted && board.memory.get(0) === 0xDEADBEEF && clean(board));
+  board = new FakeBoard({ part: 0x00054B05 }); seen = await api.identifyChip(board);
+  check("an unknown chip is reported as unknown", seen.kind === undefined && clean(board));
+  r = await run({ part: 0x00054B05 });
   check("another chip is refused before any change", r.code === "wrong-chip" && r.board.memory.get(0) === 0xDEADBEEF && clean(r.board));
   r = await run({ locked: true });
   check("a locked board is not erased without asking", r.code === "locked" && !r.board.erased && clean(r.board), r.code);

@@ -1,17 +1,15 @@
 /* ---- Firmware installer ----
-   Programs a XIAO nRF54LM20A (V1) from a web page. The board has a second chip that
-   works as a CMSIS-DAP debugger, which WebUSB can reach. Through it this halts the
+   Programs a XIAO nRF54LM20A (V1) or nRF54L15 from a web page. These boards have a
+   second chip that works as a CMSIS-DAP debugger, which WebUSB can reach. Through it this halts the
    main chip, writes the firmware into its memory (RRAM), reads it back to check it,
    and restarts the board. The debugger itself is never changed, so a failed or
    interrupted install can always be repeated. */
 
 const FLASH = {
-  PART: 0x054BC20A,          // nRF54LM20A
   FICR_PART: 0x00FFC31C,
   FICR_ADDRESS: 0x00FFC3A4,  // Bluetooth address, which ends the board's name
-  MEMORY_SIZE: 0x1FD000,
-  RRAMC_READY: 0x5004E400,
-  RRAMC_CONFIG: 0x5004E500,
+  RRAMC_READY: 0x400,        // from the start of the memory controller
+  RRAMC_CONFIG: 0x500,
   WRITE_ON: 0x101,           // writing on, one 16-byte line buffered
   LINE: 16,
   AIRCR: 0xE000ED0C, DHCSR: 0xE000EDF0, DEMCR: 0xE000EDFC,
@@ -19,7 +17,12 @@ const FLASH = {
   CLOCK_HZ: 4000000,
   TIMEOUT_MS: 3000,
 };
-const FLASH_CHOOSER = { filters: [{ vendorId: 0x2886, classCode: 0xFF }] }; // only V1 has the debugger
+/* By the part number in the chip. */
+const FLASH_CHIPS = {
+  0x054BC20A: { kind: "nrf54lm20a", memory: 0x1FD000, rramc: 0x5004E000 },
+  0x00054B15: { kind: "nrf54l15", memory: 0x17D000, rramc: 0x5004B000 },
+};
+const FLASH_CHOOSER = { filters: [{ vendorId: 0x2886, classCode: 0xFF }] }; // only boards with the debugger
 
 /* code: "locked", "wrong-chip", "busy", "lost" or "failed" */
 class FlashError extends Error {
@@ -228,13 +231,26 @@ class DebugTarget {
   }
 }
 
-/* Installs `image` (bytes, from address 0) on a device from navigator.usb.
+/* Reads which chip is behind the debugger and changes nothing.
+   Returns { kind, part }, where kind is undefined for a chip it doesn't know. */
+async function identifyChip(device) {
+  const link = new DebugLink(device), target = new DebugTarget(link);
+  try {
+    await link.open();
+    await target.connect();
+    await target.prepareMemory();
+    const part = await target.read(FLASH.FICR_PART);
+    return { kind: FLASH_CHIPS[part]?.kind, part };
+  } finally {
+    await link.close();
+  }
+}
+
+/* Installs firmware on a device from navigator.usb. `images` has the bytes, from
+   address 0, for each kind of chip; the chip itself decides which one it gets.
    onStep(name, fraction): "connect", "erase", "write", "check", "restart".
-   Returns { name }: the board's Bluetooth name. Throws FlashError. */
-async function installFirmware(device, image, { unlock = false, onStep = () => {} } = {}) {
-  const padded = new Uint8Array(Math.ceil(image.length / FLASH.LINE) * FLASH.LINE).fill(0xFF);
-  padded.set(image);
-  if (!image.length || padded.length > FLASH.MEMORY_SIZE) throw new FlashError("failed", "The firmware doesn't fit this chip.");
+   Returns { name, kind }: the board's Bluetooth name and its chip. Throws FlashError. */
+async function installFirmware(device, images, { unlock = false, onStep = () => {} } = {}) {
   const link = new DebugLink(device), target = new DebugTarget(link);
   try {
     onStep("connect", 0);
@@ -249,20 +265,24 @@ async function installFirmware(device, image, { unlock = false, onStep = () => {
       await target.prepareMemory();
     }
     const part = await target.read(FLASH.FICR_PART);
-    if (part !== FLASH.PART) {
+    const chip = FLASH_CHIPS[part], image = images[chip?.kind];
+    if (!image) {
       throw new FlashError("wrong-chip", `This board has a different chip (0x${part.toString(16)}). Nothing was changed.`);
     }
+    const padded = new Uint8Array(Math.ceil(image.length / FLASH.LINE) * FLASH.LINE).fill(0xFF);
+    padded.set(image);
+    if (!image.length || padded.length > chip.memory) throw new FlashError("failed", "The firmware doesn't fit this chip.");
     const address = await target.read(FLASH.FICR_ADDRESS);
 
     await target.haltAtStart();
     onStep("write", 0);
-    await target.write(FLASH.RRAMC_CONFIG, FLASH.WRITE_ON);
+    await target.write(chip.rramc + FLASH.RRAMC_CONFIG, FLASH.WRITE_ON);
     await target.block(0, padded, false, (f) => onStep("write", f));
-    for (let tries = 0; !((await target.read(FLASH.RRAMC_READY)) & 1); tries++) {
+    for (let tries = 0; !((await target.read(chip.rramc + FLASH.RRAMC_READY)) & 1); tries++) {
       if (tries > 100) throw new FlashError("failed", "The chip's memory didn't finish writing.");
       await flashPause(5);
     }
-    await target.write(FLASH.RRAMC_CONFIG, 0);
+    await target.write(chip.rramc + FLASH.RRAMC_CONFIG, 0);
 
     onStep("check", 0);
     const stored = await target.block(0, padded, true, (f) => onStep("check", f));
@@ -270,10 +290,10 @@ async function installFirmware(device, image, { unlock = false, onStep = () => {
 
     onStep("restart", 0);
     await target.run();
-    return { name: `XIAO IMU ${(address & 0xFFFF).toString(16).toUpperCase().padStart(4, "0")}` };
+    return { name: `XIAO IMU ${(address & 0xFFFF).toString(16).toUpperCase().padStart(4, "0")}`, kind: chip.kind };
   } finally {
     await link.close();
   }
 }
 
-if (typeof module !== "undefined") module.exports = { installFirmware, FlashError, FLASH, DebugLink, DebugTarget };
+if (typeof module !== "undefined") module.exports = { installFirmware, identifyChip, FlashError, FLASH, DebugLink, DebugTarget };

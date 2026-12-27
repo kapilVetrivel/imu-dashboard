@@ -3,3 +3,10 @@
 &lsm6ds3tr_c {
 	zephyr,deferred-init;
 };
+
+/ {
+	aliases {
+		beat-led = &green_led;
+		link-led = &blue_led;
+	};
+};
