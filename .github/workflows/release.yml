@@ -1,10 +1,11 @@
 # Tests every change. When VERSION on the main branch has a new number, also publishes it as
-# a release, with the dashboard file attached.
+# a release, with the dashboard file attached, and puts it on the website.
 name: Test and release
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -15,7 +16,7 @@ jobs:
       - run: sh tests/run.sh
       - run: python3 tests/check-release.py
   release:
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: test
     runs-on: ubuntu-latest
     concurrency: release
@@ -34,3 +35,26 @@ jobs:
           python3 tests/check-release.py > notes.md
           gh release create "v$version" xiao-imu-dashboard.html THIRD-PARTY-NOTICES.txt \
             --target "$GITHUB_SHA" --title "Version $version" --notes-file notes.md
+  website: # always shows the newest release, also when this push made no new one
+    needs: release
+    runs-on: ubuntu-latest
+    concurrency: website
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Get the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir site
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern xiao-imu-dashboard.html --output site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

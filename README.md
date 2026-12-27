@@ -2,6 +2,10 @@
 
 **Move a tiny circuit board in your hand and watch it move on your screen, live.**
 
+### ▶ [Open the dashboard](https://kapilvetrivel.github.io/imu-dashboard/)
+
+Use Google Chrome or Microsoft Edge on a computer. There is nothing to install.
+
 [![Latest version](https://img.shields.io/github/v/release/kapilVetrivel/imu-dashboard?label=latest%20version)](https://github.com/kapilVetrivel/imu-dashboard/releases/latest)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -29,22 +33,23 @@ You don't need to write any code.
 
 ## Get started
 
-**1. [Download the dashboard](https://github.com/kapilVetrivel/imu-dashboard/releases/latest/download/xiao-imu-dashboard.html).**
-It's one file, `xiao-imu-dashboard.html`.
+**1. [Open the dashboard](https://kapilvetrivel.github.io/imu-dashboard/)** in Google Chrome.
 
-**2. Open the file** in Google Chrome.
-
-**3. Plug in the board and press "Install firmware".** This puts the dashboard's program on
+**2. Plug in the board and press "Install firmware".** This puts the dashboard's program on
 the board, replacing what was there. You only do it once per board, and it takes a few seconds.
 
-**4. Press "USB cable"** and choose your board.
+**3. Press "USB cable"** and choose your board.
 
 ![The start screen, with the Bluetooth, USB cable and Install firmware buttons](docs/connect.png)
 
-**5. Press "Calibrate"** and follow the pictures. It takes about a minute and makes everything
+**4. Press "Calibrate"** and follow the pictures. It takes about a minute and makes everything
 more accurate.
 
 That's it. Pick up the board and move it!
+
+> **No internet where you'll use it?** [Download the dashboard](https://github.com/kapilVetrivel/imu-dashboard/releases/latest/download/xiao-imu-dashboard.html)
+> and open the file in Chrome. It works the same way. Calibrate your board again there,
+> because each copy keeps its own calibrations.
 
 > **Want to go wireless?** Power the board from a battery or power bank and choose
 > **Bluetooth** instead. Attach the small antenna that comes with the board first.
@@ -68,9 +73,10 @@ That's it. Pick up the board and move it!
 
 ## Is my version the latest?
 
-Your version number is at the bottom of the dashboard. Compare it with the
-[newest release](https://github.com/kapilVetrivel/imu-dashboard/releases/latest). To update,
-download the file again. [What changed in each version](CHANGELOG.md)
+The [web page](https://kapilvetrivel.github.io/imu-dashboard/) always is. If you downloaded
+the file, compare the version number at its bottom with the
+[newest release](https://github.com/kapilVetrivel/imu-dashboard/releases/latest), and download
+it again to update. [What changed in each version](CHANGELOG.md)
 
 ## Words you may meet
 

@@ -82,7 +82,9 @@ board has a different IMU and upload method and needs its own build.
 4. Commit and push to `main`.
 
 GitHub then runs the tests, adds the tag and publishes the release with the dashboard file
-attached. A push that leaves `VERSION` alone only runs the tests.
+attached. It also puts the newest release on the website,
+https://kapilvetrivel.github.io/imu-dashboard/. A push that leaves `VERSION` alone makes no
+new release. The website needs Settings > Pages > Source set to "GitHub Actions" once.
 
 ## How it works
 
