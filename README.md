@@ -2,6 +2,9 @@
 
 **Move a tiny circuit board in your hand and watch it move on your screen, live.**
 
+[![Latest version](https://img.shields.io/github/v/release/kapilVetrivel/imu-dashboard?label=latest%20version)](https://github.com/kapilVetrivel/imu-dashboard/releases/latest)
+[![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 ![The dashboard showing the board in 3D, with its tilt and turn as angles](docs/orientation.png)
 
 The board has a motion sensor inside, like the one in your phone. This project shows what
@@ -26,10 +29,10 @@ You don't need to write any code.
 
 ## Get started
 
-**1. Download the dashboard.** Click [xiao-imu-dashboard.html](xiao-imu-dashboard.html), then
-the download button (⤓) at the top right of the file.
+**1. [Download the dashboard](https://github.com/kapilVetrivel/imu-dashboard/releases/latest/download/xiao-imu-dashboard.html).**
+It's one file, `xiao-imu-dashboard.html`.
 
-**2. Open it** in Google Chrome.
+**2. Open the file** in Google Chrome.
 
 **3. Plug in the board and press "Install firmware".** This puts the dashboard's program on
 the board, replacing what was there. You only do it once per board, and it takes a few seconds.
@@ -63,6 +66,12 @@ That's it. Pick up the board and move it!
 | The 3D board points the wrong way | Press **Face forward**. If it still looks wrong, press **Calibrate**. |
 | The board slowly turns by itself | This is normal, as the sensor has no compass. Press **Face forward**. |
 
+## Is my version the latest?
+
+Your version number is at the bottom of the dashboard. Compare it with the
+[newest release](https://github.com/kapilVetrivel/imu-dashboard/releases/latest). To update,
+download the file again. [What changed in each version](CHANGELOG.md)
+
 ## Words you may meet
 
 - **Pitch:** the USB end tips up or down, like nodding "yes".
@@ -75,3 +84,20 @@ That's it. Pick up the board and move it!
 
 - [Technical notes](docs/TECHNICAL.md): how it works, and how to change it
 - [How the air drawing works](path/NOTES.md), and how accurate it is
+- [Report a problem or suggest something](https://github.com/kapilVetrivel/imu-dashboard/issues)
+
+## Credits and license
+
+Built by [Kapil Vetrivel](https://github.com/kapilVetrivel), with help from
+[Claude Code](https://claude.com/claude-code). Thanks to:
+
+- [VQF](https://github.com/dlaidig/vqf) by Daniel Laidig and Thomas Seel, the method for
+  finding how the board is turned
+- the [1€ filter](https://gery.casiez.net/1euro/) by Géry Casiez, Nicolas Roussel and Daniel
+  Vogel, the idea behind "Reduce noise"
+- [Zephyr](https://www.zephyrproject.org), [nrfx](https://github.com/NordicSemiconductor/nrfx)
+  and [picolibc](https://github.com/picolibc/picolibc), the open-source code inside the firmware
+
+Free to use, change and share under the [MIT License](LICENSE). The open-source code inside
+the firmware keeps [its own licenses](THIRD-PARTY-NOTICES.txt). This project is not made or
+endorsed by Seeed Studio or Nordic Semiconductor.

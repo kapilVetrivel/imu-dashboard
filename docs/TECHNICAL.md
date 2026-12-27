@@ -56,15 +56,6 @@ The page shows each board's Bluetooth name ("XIAO IMU" plus four characters) and
 calibration for each. Boards with firmware from before 26 December 2026 don't send their
 ID, so install the new firmware on them before calibrating.
 
-## Run it as an installed Claude app
-
-`artifact/index.html` is the same dashboard as a Claude artifact:
-https://claude.ai/artifact/N9eSNis7myJjuLxtyG9VU6
-
-Open it in the Claude desktop app on a Mac, choose "Install as app", open the app
-and press Connect. It reads the serial port itself, so it needs the "run programs"
-permission. Use only one version at a time, or they will compete for the port.
-
 ## Change the firmware
 
 ```bash
@@ -82,6 +73,15 @@ sh tests/run.sh
 
 This is for the V1 board (LSM6DS3TR-C IMU, onboard CMSIS-DAP debugger). The V2
 board has a different IMU and upload method and needs its own build.
+
+## Release a new version
+
+1. Put the new number in `VERSION` and describe the change in `CHANGELOG.md`.
+2. If firmware libraries changed, update `THIRD-PARTY-NOTICES.txt`.
+3. Run `python3 embed.py`, `sh tests/run.sh` and `python3 tests/check-release.py`.
+4. Commit, add a tag with the same number, such as `v1.0.1`, and push both.
+
+GitHub then runs the tests and publishes the release with the dashboard file attached.
 
 ## How it works
 
@@ -104,7 +104,10 @@ CMSIS-DAP debugger to halt the chip, write its memory, read it back and restart 
   pages can't read that themselves. There is no pairing or encryption: anyone in range
   can connect and read the sensor values.
 
-## The older version with a local server
+## Older versions
+
+`artifact/index.html` is an early version made to run as an app inside Claude. The one below
+uses a local server. Neither has the newer features.
 
 Plug in the board, then:
 

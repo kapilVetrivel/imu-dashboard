@@ -1,6 +1,7 @@
-"""Puts the path tracer, the firmware installer and the built firmware into
-xiao-imu-dashboard.html, which must stay a single file."""
+"""Puts the path tracer, the firmware installer, the built firmware, the version and the
+licenses into xiao-imu-dashboard.html, which must stay a single file."""
 import base64
+import json
 import sys
 from datetime import date
 from pathlib import Path
@@ -47,5 +48,8 @@ for name in ("path/path-tracer.js", "flash/flasher.js"):
 image, built = read_hex(HEX), date.fromtimestamp(HEX.stat().st_mtime).isoformat()
 html = put(html, "firmware", f'const FIRMWARE = {{ built: "{built}", size: {len(image)}, data:\n'
            f'"{base64.b64encode(image).decode()}" }};')
+about = {"version": (ROOT / "VERSION").read_text().strip(),
+         "notices": (ROOT / "LICENSE").read_text() + "\n" + (ROOT / "THIRD-PARTY-NOTICES.txt").read_text()}
+html = put(html, "about", "const ABOUT = " + json.dumps(about).replace("</", "<\\/") + ";")
 PAGE.write_text(html)
-print(f"Embedded {len(image)} bytes of firmware built {built}.")
+print(f"Version {about['version']}. Embedded {len(image)} bytes of firmware built {built}.")
