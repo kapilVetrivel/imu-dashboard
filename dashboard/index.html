@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XIAO IMU</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --border: rgba(11,11,11,.10);
+    --ink: #191919; --ink-2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
+    --x: #257de0; --y: #f47230; --z: #00b894;
+    --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --border: rgba(255,255,255,.10);
+      --ink: #efefef; --ink-2: #9c9c9c; --grid: #303030; --axis: #474747;
+      --x: #338ced; --y: #e76624; --z: #00a888;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px; background: var(--page); color: var(--ink);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1100px; margin: 0 auto; display: grid; gap: 16px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; margin: 0; }
+  .unit, .note { color: var(--ink-2); font-weight: 400; }
+  #status { display: flex; align-items: center; gap: 8px; }
+  #status::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--dot); }
+  #health { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  select, button {
+    font: inherit; color: inherit; background: var(--surface);
+    border: 1px solid var(--axis); border-radius: 6px; padding: 5px 10px;
+  }
+  button { min-width: 84px; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--x); outline-offset: 2px; }
+  section { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .plot { position: relative; margin: 12px 0; }
+  canvas { display: block; width: 100%; height: 220px; }
+  .tip {
+    position: absolute; top: 8px; pointer-events: none; padding: 6px 10px; border-radius: 6px;
+    background: var(--surface); border: 1px solid var(--axis); font-variant-numeric: tabular-nums;
+  }
+  .key { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 8px; vertical-align: middle; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; text-align: right; border-top: 1px solid var(--grid); }
+  thead th { border-top: 0; color: var(--ink-2); font-weight: 400; }
+  th:first-child { text-align: left; font-weight: 400; white-space: nowrap; }
+  td.now { font-size: 20px; font-weight: 600; width: 32%; }
+  @media (max-width: 600px) { body { padding: 12px; } #health { margin-left: 0; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>XIAO IMU</h1>
+    <span id="status" role="status" style="--dot: var(--warning)">Connecting…</span>
+    <span id="health" class="note"></span>
+  </header>
+  <div class="controls">
+    <label>Time window
+      <select id="window">
+        <option value="5">5 seconds</option>
+        <option value="10" selected>10 seconds</option>
+        <option value="30">30 seconds</option>
+      </select>
+    </label>
+    <button id="pause" type="button">Pause</button>
+  </div>
+  <section id="accel"></section>
+  <section id="gyro"></section>
+</main>
+<script>
+const AXES = ["X", "Y", "Z"];
+const MAX_WINDOW_MS = 30000;
+const STALE_MS = 1000;
+const PAD = { left: 52, right: 12, top: 8, bottom: 24 };
+
+let samples = [];       // { t, seq, accel: [x,y,z], gyro: [x,y,z] }, t in board ms
+let frozen = null;      // snapshot shown while paused
+let windowMs = 10000;
+let lost = 0;
+let lastArrival = 0;
+let link = { state: "connecting", detail: "" };
+let hoverAgo = null;    // hovered position, in ms before the newest sample
+
+const $ = (id) => document.getElementById(id);
+const signed = (v, d) => (v < 0 ? "−" : "+") + Math.abs(v).toFixed(d);
+
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+function buildPanel(key, title, unit, decimals, minRange) {
+  const root = $(key);
+  root.innerHTML = `
+    <h2>${title} <span class="unit">${unit}</span></h2>
+    <div class="plot">
+      <canvas role="img" aria-label="${title} over time; current values are in the table below"></canvas>
+      <div class="tip" hidden></div>
+    </div>
+    <table>
+      <thead><tr><th scope="col">Axis</th><th scope="col">Now</th>
+        <th scope="col">Min in window</th><th scope="col">Max in window</th></tr></thead>
+      <tbody>${AXES.map((a) => `<tr><th scope="row">
+        <span class="key" style="background: var(--${a.toLowerCase()})"></span>${a}</th>
+        <td class="now">–</td><td>–</td><td>–</td></tr>`).join("")}</tbody>
+    </table>`;
+  const panel = {
+    key, unit, decimals, minRange,
+    canvas: root.querySelector("canvas"),
+    tip: root.querySelector(".tip"),
+    rows: [...root.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")]),
+  };
+  panel.canvas.addEventListener("pointermove", (e) => {
+    const box = panel.canvas.getBoundingClientRect();
+    const plotW = box.width - PAD.left - PAD.right;
+    const fraction = (e.clientX - box.left - PAD.left) / plotW;
+    hoverAgo = fraction >= 0 && fraction <= 1 ? (1 - fraction) * windowMs : null;
+  });
+  panel.canvas.addEventListener("pointerleave", () => { hoverAgo = null; });
+  return panel;
+}
+
+const panels = [
+  buildPanel("accel", "Acceleration", "m/s²", 2, 12),
+  buildPanel("gyro", "Angular rate", "°/s", 1, 20),
+];
+
+/* Smallest round tick step that covers ±peak in at most three steps a side. */
+function tickStep(peak) {
+  const raw = peak / 3;
+  const base = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 5, 10].map((m) => m * base).find((s) => s >= raw * 0.999);
+}
+
+function draw(panel, view, end) {
+  const { canvas, key } = panel;
+  const css = getComputedStyle(document.documentElement);
+  const color = (name) => css.getPropertyValue(name);
+  const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio || 1;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const g = canvas.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.font = "12px system-ui, sans-serif";
+
+  let peak = panel.minRange;
+  for (const s of view) for (const v of s[key]) peak = Math.max(peak, Math.abs(v));
+  const step = tickStep(peak);
+  const limit = Math.ceil(peak / step - 0.001) * step;
+  const right = w - PAD.right, bottom = h - PAD.bottom;
+  const px = (t) => right - ((end - t) / windowMs) * (right - PAD.left);
+  const py = (v) => PAD.top + ((limit - v) / (2 * limit)) * (bottom - PAD.top);
+
+  g.lineWidth = 1;
+  g.textAlign = "right";
+  g.textBaseline = "middle";
+  for (let v = -limit; v <= limit + step / 2; v += step) {
+    const zero = Math.abs(v) < step / 2;
+    const y = Math.round(py(v)) + 0.5;
+    g.strokeStyle = color(zero ? "--axis" : "--grid");
+    g.beginPath(); g.moveTo(PAD.left, y); g.lineTo(right, y); g.stroke();
+    g.fillStyle = color("--ink-2");
+    g.fillText(zero ? "0" : String(Math.round(v)).replace("-", "−"), PAD.left - 8, y);
+  }
+  g.textBaseline = "alphabetic";
+  for (let i = 0; i <= 5; i++) {
+    const ago = windowMs * (5 - i) / 5;
+    g.textAlign = i === 0 ? "left" : i === 5 ? "right" : "center";
+    g.fillText(ago ? `−${ago / 1000} s` : "now", px(end - ago), h - 6);
+  }
+
+  g.lineWidth = 2;
+  g.lineJoin = g.lineCap = "round";
+  AXES.forEach((axis, i) => {
+    g.strokeStyle = color("--" + axis.toLowerCase());
+    g.beginPath();
+    view.forEach((s, n) => {
+      const gap = n === 0 || s.t - view[n - 1].t > 100; // don't bridge missing data
+      g[gap ? "moveTo" : "lineTo"](px(s.t), py(s[key][i]));
+    });
+    g.stroke();
+  });
+
+  const hover = hoverAgo === null ? null : nearest(view, end - hoverAgo);
+  panel.tip.hidden = !hover;
+  if (hover) {
+    const x = px(hover.t);
+    g.lineWidth = 1;
+    g.strokeStyle = color("--ink-2");
+    g.beginPath(); g.moveTo(x, PAD.top); g.lineTo(x, bottom); g.stroke();
+    showTip(panel, hover, x, w, end);
+  }
+}
+
+function nearest(view, t) {
+  let best = null;
+  for (const s of view) if (!best || Math.abs(s.t - t) < Math.abs(best.t - t)) best = s;
+  return best;
+}
+
+function showTip(panel, sample, x, width, end) {
+  const { tip, key, decimals } = panel;
+  if (!tip.childElementCount) {
+    tip.innerHTML = `<div class="note"></div>` + AXES.map((a) =>
+      `<div><span class="key" style="background: var(--${a.toLowerCase()})"></span><strong></strong> <span class="note">${a}</span></div>`).join("");
+  }
+  setText(tip.firstElementChild, `−${((end - sample.t) / 1000).toFixed(2)} s`);
+  tip.querySelectorAll("strong").forEach((el, i) => setText(el, signed(sample[key][i], decimals)));
+  const left = x + 12 + tip.offsetWidth > width ? x - 12 - tip.offsetWidth : x + 12;
+  tip.style.left = `${left}px`;
+}
+
+function fillTable(panel, view) {
+  panel.rows.forEach((cells, i) => {
+    if (!view.length) return cells.forEach((c) => setText(c, "–"));
+    let min = Infinity, max = -Infinity;
+    for (const s of view) {
+      min = Math.min(min, s[panel.key][i]);
+      max = Math.max(max, s[panel.key][i]);
+    }
+    const now = view[view.length - 1][panel.key][i];
+    [now, min, max].forEach((v, n) => setText(cells[n], signed(v, panel.decimals)));
+  });
+}
+
+function showStatus() {
+  const stale = performance.now() - lastArrival > STALE_MS;
+  let dot = "--warning", text;
+  if (link.state === "offline") {
+    [dot, text] = ["--critical", "Dashboard server stopped. Run serve.py again."];
+  } else if (link.state === "sensor_error") {
+    [dot, text] = ["--critical", `Sensor error: ${link.detail}`];
+  } else if (link.state === "connected" && !stale) {
+    [dot, text] = ["--good", "Live"];
+  } else if (link.state === "connected") {
+    text = "No data arriving";
+  } else {
+    text = "Looking for the board. Check the USB cable.";
+  }
+  $("status").style.setProperty("--dot", `var(${dot})`);
+  setText($("status"), text);
+
+  const recent = samples.slice(-200);
+  const span = recent.length > 1 ? recent[recent.length - 1].t - recent[0].t : 0;
+  const rate = span && !stale ? Math.round((recent.length - 1) * 1000 / span) : 0;
+  setText($("health"), samples.length ? `${rate} samples/s · ${lost} lost` : "");
+}
+
+function render() {
+  const source = frozen || samples;
+  const end = source.length ? source[source.length - 1].t : 0;
+  const view = source.filter((s) => s.t >= end - windowMs);
+  for (const panel of panels) {
+    draw(panel, view, end);
+    fillTable(panel, view);
+  }
+  showStatus();
+  requestAnimationFrame(render);
+}
+
+function addSample(m) {
+  const last = samples[samples.length - 1];
+  if (last && m.seq <= last.seq) {
+    samples = []; // the board restarted
+    lost = 0;
+  } else if (last) {
+    lost += m.seq - last.seq - 1;
+  }
+  samples.push({ t: m.ms, seq: m.seq, accel: m.accel, gyro: m.gyro });
+  const cutoff = m.ms - MAX_WINDOW_MS;
+  if (samples[0].t < cutoff - 1000) samples = samples.filter((s) => s.t >= cutoff);
+  lastArrival = performance.now();
+}
+
+$("window").addEventListener("change", (e) => { windowMs = e.target.value * 1000; });
+$("pause").addEventListener("click", () => {
+  frozen = frozen ? null : samples.slice();
+  $("pause").textContent = frozen ? "Resume" : "Pause";
+});
+
+const stream = new EventSource("/stream");
+stream.onmessage = (e) => {
+  const message = JSON.parse(e.data);
+  if (message.type === "sample") addSample(message);
+  else link = message;
+};
+stream.onerror = () => { link = { state: "offline", detail: "" }; }; // it reconnects by itself
+
+render();
+</script>
+</body>
+</html>

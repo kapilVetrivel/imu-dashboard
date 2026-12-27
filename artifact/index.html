@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XIAO IMU</title>
+<meta name="claude:search" content="Live motion sensor dashboard for a Seeed XIAO nRF54LM20A Sense board connected by USB. Shows acceleration and angular rate for X, Y and Z as current values, minimum and maximum, and scrolling line charts with pause and a time window. Also an IMU monitor, accelerometer and gyroscope viewer, or serial plotter. Installs as a desktop app to read the board.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --border: rgba(11,11,11,.10);
+    --ink: #191919; --ink-2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
+    --x: #257de0; --y: #f47230; --z: #00b894;
+    --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --border: rgba(255,255,255,.10);
+      --ink: #efefef; --ink-2: #9c9c9c; --grid: #303030; --axis: #474747;
+      --x: #338ced; --y: #e76624; --z: #00a888;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --border: rgba(255,255,255,.10);
+    --ink: #efefef; --ink-2: #9c9c9c; --grid: #303030; --axis: #474747;
+    --x: #338ced; --y: #e76624; --z: #00a888;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; padding: 24px; background: var(--page); color: var(--ink);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 1100px; margin: 0 auto; display: grid; gap: 16px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; margin: 0; }
+  .unit, .note { color: var(--ink-2); font-weight: 400; }
+  #status { display: flex; align-items: center; gap: 8px; }
+  #status::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--dot); }
+  #health { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  select, button {
+    font: inherit; color: inherit; background: var(--surface);
+    border: 1px solid var(--axis); border-radius: 6px; padding: 5px 10px;
+  }
+  button { min-width: 84px; cursor: pointer; }
+  #connect { background: var(--ink); color: var(--page); border-color: var(--ink); }
+  #help { margin: 0; max-width: 68ch; }
+  :focus-visible { outline: 2px solid var(--x); outline-offset: 2px; }
+  section { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .plot { position: relative; margin: 12px 0; }
+  canvas { display: block; width: 100%; height: 220px; }
+  .tip {
+    position: absolute; top: 8px; pointer-events: none; padding: 6px 10px; border-radius: 6px;
+    background: var(--surface); border: 1px solid var(--axis); font-variant-numeric: tabular-nums;
+  }
+  .key { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 8px; vertical-align: middle; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; text-align: right; border-top: 1px solid var(--grid); }
+  thead th { border-top: 0; color: var(--ink-2); font-weight: 400; }
+  th:first-child { text-align: left; font-weight: 400; white-space: nowrap; }
+  td.now { font-size: 20px; font-weight: 600; width: 32%; }
+  @media (max-width: 600px) { body { padding: 12px; } #health { margin-left: 0; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>XIAO IMU</h1>
+    <span id="status" role="status" style="--dot: var(--warning)">Connecting…</span>
+    <span id="health" class="note"></span>
+  </header>
+  <div class="controls">
+    <label>Time window
+      <select id="window">
+        <option value="5">5 seconds</option>
+        <option value="10" selected>10 seconds</option>
+        <option value="30">30 seconds</option>
+      </select>
+    </label>
+    <button id="pause" type="button">Pause</button>
+    <button id="connect" type="button" hidden></button>
+  </div>
+  <p id="help" class="note" hidden></p>
+  <section id="accel"></section>
+  <section id="gyro"></section>
+</main>
+<script>
+const AXES = ["X", "Y", "Z"];
+const MAX_WINDOW_MS = 30000;
+const STALE_MS = 1000;
+const PAD = { left: 52, right: 12, top: 8, bottom: 24 };
+
+let samples = [];       // { t, seq, accel: [x,y,z], gyro: [x,y,z] }, t in board ms
+let frozen = null;      // snapshot shown while paused
+let windowMs = 10000;
+let lost = 0;
+let lastArrival = 0;
+let link = { state: "idle", detail: "" };
+let hoverAgo = null;    // hovered position, in ms before the newest sample
+
+const $ = (id) => document.getElementById(id);
+const signed = (v, d) => (v < 0 ? "−" : "+") + Math.abs(v).toFixed(d);
+
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+function buildPanel(key, title, unit, decimals, minRange) {
+  const root = $(key);
+  root.innerHTML = `
+    <h2>${title} <span class="unit">${unit}</span></h2>
+    <div class="plot">
+      <canvas role="img" aria-label="${title} over time; current values are in the table below"></canvas>
+      <div class="tip" hidden></div>
+    </div>
+    <table>
+      <thead><tr><th scope="col">Axis</th><th scope="col">Now</th>
+        <th scope="col">Min in window</th><th scope="col">Max in window</th></tr></thead>
+      <tbody>${AXES.map((a) => `<tr><th scope="row">
+        <span class="key" style="background: var(--${a.toLowerCase()})"></span>${a}</th>
+        <td class="now">–</td><td>–</td><td>–</td></tr>`).join("")}</tbody>
+    </table>`;
+  const panel = {
+    key, unit, decimals, minRange,
+    canvas: root.querySelector("canvas"),
+    tip: root.querySelector(".tip"),
+    rows: [...root.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")]),
+  };
+  panel.canvas.addEventListener("pointermove", (e) => {
+    const box = panel.canvas.getBoundingClientRect();
+    const plotW = box.width - PAD.left - PAD.right;
+    const fraction = (e.clientX - box.left - PAD.left) / plotW;
+    hoverAgo = fraction >= 0 && fraction <= 1 ? (1 - fraction) * windowMs : null;
+  });
+  panel.canvas.addEventListener("pointerleave", () => { hoverAgo = null; });
+  return panel;
+}
+
+const panels = [
+  buildPanel("accel", "Acceleration", "m/s²", 2, 12),
+  buildPanel("gyro", "Angular rate", "°/s", 1, 20),
+];
+
+/* Smallest round tick step that covers ±peak in at most three steps a side. */
+function tickStep(peak) {
+  const raw = peak / 3;
+  const base = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 5, 10].map((m) => m * base).find((s) => s >= raw * 0.999);
+}
+
+function draw(panel, view, end) {
+  const { canvas, key } = panel;
+  const css = getComputedStyle(document.documentElement);
+  const color = (name) => css.getPropertyValue(name);
+  const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio || 1;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const g = canvas.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.font = "12px system-ui, sans-serif";
+
+  let peak = panel.minRange;
+  for (const s of view) for (const v of s[key]) peak = Math.max(peak, Math.abs(v));
+  const step = tickStep(peak);
+  const limit = Math.ceil(peak / step - 0.001) * step;
+  const right = w - PAD.right, bottom = h - PAD.bottom;
+  const px = (t) => right - ((end - t) / windowMs) * (right - PAD.left);
+  const py = (v) => PAD.top + ((limit - v) / (2 * limit)) * (bottom - PAD.top);
+
+  g.lineWidth = 1;
+  g.textAlign = "right";
+  g.textBaseline = "middle";
+  for (let v = -limit; v <= limit + step / 2; v += step) {
+    const zero = Math.abs(v) < step / 2;
+    const y = Math.round(py(v)) + 0.5;
+    g.strokeStyle = color(zero ? "--axis" : "--grid");
+    g.beginPath(); g.moveTo(PAD.left, y); g.lineTo(right, y); g.stroke();
+    g.fillStyle = color("--ink-2");
+    g.fillText(zero ? "0" : String(Math.round(v)).replace("-", "−"), PAD.left - 8, y);
+  }
+  g.textBaseline = "alphabetic";
+  for (let i = 0; i <= 5; i++) {
+    const ago = windowMs * (5 - i) / 5;
+    g.textAlign = i === 0 ? "left" : i === 5 ? "right" : "center";
+    g.fillText(ago ? `−${ago / 1000} s` : "now", px(end - ago), h - 6);
+  }
+
+  g.lineWidth = 2;
+  g.lineJoin = g.lineCap = "round";
+  AXES.forEach((axis, i) => {
+    g.strokeStyle = color("--" + axis.toLowerCase());
+    g.beginPath();
+    view.forEach((s, n) => {
+      const gap = n === 0 || s.t - view[n - 1].t > 100; // don't bridge missing data
+      g[gap ? "moveTo" : "lineTo"](px(s.t), py(s[key][i]));
+    });
+    g.stroke();
+  });
+
+  const hover = hoverAgo === null ? null : nearest(view, end - hoverAgo);
+  panel.tip.hidden = !hover;
+  if (hover) {
+    const x = px(hover.t);
+    g.lineWidth = 1;
+    g.strokeStyle = color("--ink-2");
+    g.beginPath(); g.moveTo(x, PAD.top); g.lineTo(x, bottom); g.stroke();
+    showTip(panel, hover, x, w, end);
+  }
+}
+
+function nearest(view, t) {
+  let best = null;
+  for (const s of view) if (!best || Math.abs(s.t - t) < Math.abs(best.t - t)) best = s;
+  return best;
+}
+
+function showTip(panel, sample, x, width, end) {
+  const { tip, key, decimals } = panel;
+  if (!tip.childElementCount) {
+    tip.innerHTML = `<div class="note"></div>` + AXES.map((a) =>
+      `<div><span class="key" style="background: var(--${a.toLowerCase()})"></span><strong></strong> <span class="note">${a}</span></div>`).join("");
+  }
+  setText(tip.firstElementChild, `−${((end - sample.t) / 1000).toFixed(2)} s`);
+  tip.querySelectorAll("strong").forEach((el, i) => setText(el, signed(sample[key][i], decimals)));
+  const left = x + 12 + tip.offsetWidth > width ? x - 12 - tip.offsetWidth : x + 12;
+  tip.style.left = `${left}px`;
+}
+
+function fillTable(panel, view) {
+  panel.rows.forEach((cells, i) => {
+    if (!view.length) return cells.forEach((c) => setText(c, "–"));
+    let min = Infinity, max = -Infinity;
+    for (const s of view) {
+      min = Math.min(min, s[panel.key][i]);
+      max = Math.max(max, s[panel.key][i]);
+    }
+    const now = view[view.length - 1][panel.key][i];
+    [now, min, max].forEach((v, n) => setText(cells[n], signed(v, panel.decimals)));
+  });
+}
+
+function showStatus() {
+  const stale = performance.now() - lastArrival > STALE_MS;
+  let dot = "--warning", text;
+  if (link.state === "idle") {
+    text = "Not connected";
+  } else if (link.state === "failed") {
+    [dot, text] = ["--critical", link.detail];
+  } else if (link.state === "sensor_error") {
+    [dot, text] = ["--critical", `Sensor error: ${link.detail}`];
+  } else if (link.state === "connected" && !stale) {
+    [dot, text] = ["--good", "Live"];
+  } else if (link.state === "connected") {
+    text = "No data arriving";
+  } else {
+    text = "Looking for the board. Check the USB cable.";
+  }
+  $("status").style.setProperty("--dot", `var(${dot})`);
+  setText($("status"), text);
+
+  const recent = samples.slice(-200);
+  const span = recent.length > 1 ? recent[recent.length - 1].t - recent[0].t : 0;
+  const rate = span && !stale ? Math.round((recent.length - 1) * 1000 / span) : 0;
+  setText($("health"), samples.length ? `${rate} samples/s · ${lost} lost` : "");
+}
+
+function render() {
+  const source = frozen || samples;
+  const end = source.length ? source[source.length - 1].t : 0;
+  const view = source.filter((s) => s.t >= end - windowMs);
+  for (const panel of panels) {
+    draw(panel, view, end);
+    fillTable(panel, view);
+  }
+  showStatus();
+  requestAnimationFrame(render);
+}
+
+function addSample(m) {
+  const last = samples[samples.length - 1];
+  if (last && m.seq <= last.seq) {
+    samples = []; // the board restarted
+    lost = 0;
+  } else if (last) {
+    lost += m.seq - last.seq - 1;
+  }
+  samples.push({ t: m.ms, seq: m.seq, accel: m.accel, gyro: m.gyro });
+  const cutoff = m.ms - MAX_WINDOW_MS;
+  if (samples[0].t < cutoff - 1000) samples = samples.filter((s) => s.t >= cutoff);
+  lastArrival = performance.now();
+}
+
+$("window").addEventListener("change", (e) => {
+  windowMs = e.target.value * 1000;
+  try { localStorage.setItem("windowSeconds", e.target.value); } catch {}
+});
+try {
+  const saved = localStorage.getItem("windowSeconds");
+  if (["5", "10", "30"].includes(saved)) {
+    $("window").value = saved;
+    windowMs = saved * 1000;
+  }
+} catch {}
+$("pause").addEventListener("click", () => {
+  frozen = frozen ? null : samples.slice();
+  $("pause").textContent = frozen ? "Resume" : "Pause";
+});
+
+/* ---- Reading the board ----
+   Lines look like $IMU,seq,ms,ax,ay,az,gx,gy,gz*CK or $ERR,what,code*CK, where
+   CK is the XOR of the characters between $ and *. */
+
+function parseLine(line) {
+  const match = /^\$([^*]+)\*([0-9A-F]{2})$/.exec(line.trim());
+  if (!match) return null;
+  let sum = 0;
+  for (const c of match[1]) sum ^= c.charCodeAt(0);
+  if (sum !== parseInt(match[2], 16)) return null;
+  const [kind, ...rest] = match[1].split(",");
+  if (kind === "ERR" && rest.length === 2) {
+    return { error: `${rest[0]} failed (code ${rest[1]})` };
+  }
+  const n = rest.map(Number);
+  if (kind !== "IMU" || n.length !== 8 || !n.every(Number.isInteger)) return null;
+  const scale = (v) => v / 1000; // mm/s² to m/s², millidegrees/s to degrees/s
+  return { seq: n[0], ms: n[1], accel: n.slice(2, 5).map(scale), gyro: n.slice(5).map(scale) };
+}
+
+/* Returns a function that takes raw text chunks; calls onValid per good line. */
+function lineReader(onValid) {
+  let pending = "";
+  return (chunk) => {
+    const lines = (pending + chunk).split("\n");
+    pending = lines.pop().slice(-256);
+    for (const line of lines) {
+      const reading = parseLine(line);
+      if (!reading) continue;
+      onValid();
+      if (reading.error) {
+        link = { state: "sensor_error", detail: reading.error };
+      } else {
+        link = { state: "connected", detail: "" };
+        addSample(reading);
+      }
+    }
+  };
+}
+
+const BAUD = 115200;
+const SILENCE_MS = 3000; // give up on a port that sends nothing valid
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+function offer(label, action) {
+  const button = $("connect");
+  button.hidden = !label;
+  button.textContent = label || "";
+  button.onclick = action || null;
+}
+
+function help(text) {
+  $("help").hidden = !text;
+  $("help").textContent = text || "";
+}
+
+/* In the installed desktop app: read the port with the system's own cat. */
+function readPort(desktop, path) {
+  return new Promise((done) => {
+    let lastValid = Date.now();
+    const feed = lineReader(() => { lastValid = Date.now(); });
+    const script = 'exec 3<"$1" && stty raw -echo ' + BAUD + ' <&3 && exec cat <&3';
+    const child = desktop.childProcess.spawn("/bin/sh", ["-c", script, "sh", path]);
+    const watchdog = setInterval(() => {
+      if (Date.now() - lastValid > SILENCE_MS) child.kill().catch(finish);
+    }, 500);
+    function finish() {
+      clearInterval(watchdog);
+      done();
+    }
+    child.stdout.on("data", feed);
+    child.on("exit", finish);
+    child.on("error", finish);
+  });
+}
+
+async function runDesktop(desktop) {
+  offer(null);
+  help(null);
+  for (;;) {
+    const found = await desktop.childProcess.exec("ls /dev/cu.usbmodem* 2>/dev/null");
+    const ports = found.stdout.split("\n").filter((p) => /^\/dev\/cu\.usbmodem[\w.-]+$/.test(p));
+    for (const path of ports) await readPort(desktop, path);
+    link = { state: "searching", detail: "" };
+    await wait(1000);
+  }
+}
+
+async function startDesktop(desktop) {
+  desktop.app.dock.setIcon(drawIcon()).catch(console.error);
+  if (await desktop.os.platform() !== "darwin") {
+    link = { state: "failed", detail: "This app reads the board on macOS only." };
+    return;
+  }
+  const connect = () => runDesktop(desktop).catch((error) => {
+    link = { state: "failed", detail: `Can't read the USB port: ${error.message}` };
+    offer("Permissions", () => desktop.permissions.manage().then(connect).catch(console.error));
+  });
+  if (await desktop.permissions.state("full-access") === "granted") return connect();
+  offer("Connect", connect);
+  help("Claude will ask to let this app run programs. It uses that only to list USB serial ports and read the board.");
+}
+
+/* In a browser that lets this page use Web Serial (Chrome or Edge). */
+function webSerialAllowed() {
+  const policy = document.permissionsPolicy || document.featurePolicy;
+  return "serial" in navigator && (!policy || policy.allowsFeature("serial"));
+}
+
+async function runWebSerial(port) {
+  offer(null);
+  link = { state: "searching", detail: "" };
+  try {
+    await port.open({ baudRate: BAUD });
+    const feed = lineReader(() => {});
+    for await (const text of port.readable.pipeThrough(new TextDecoderStream())) feed(text);
+  } catch (error) {
+    console.error(error);
+  }
+  await port.close().catch(() => {});
+  link = { state: "failed", detail: "The board disconnected." };
+  offerWebSerial();
+}
+
+function offerWebSerial() {
+  offer("Connect", async () => {
+    try {
+      await runWebSerial(await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x2886 }] }));
+    } catch (error) {
+      if (error.name !== "NotFoundError") { // NotFoundError: the picker was closed
+        link = { state: "failed", detail: `Can't open the USB port: ${error.message}` };
+      }
+    }
+  });
+}
+
+async function offerInstall(desktop) {
+  const state = desktop?.install ? await desktop.install.state() : "unavailable";
+  if (state === "unavailable") {
+    help("A browser can't reach the board from this page. Open this artifact in the Claude desktop app on a Mac and choose Install as app.");
+    return;
+  }
+  const installed = state === "installed";
+  help(installed
+    ? "The board can only be read from the installed app."
+    : "To read the board over USB, install this page as an app. It then needs no server or browser.");
+  offer(installed ? "Open app" : "Install as app", () =>
+    desktop.install[installed && desktop.install.open ? "open" : "request"]()
+      .then((result) => { if (result === "installed") offerInstall(desktop); })
+      .catch(console.error));
+}
+
+function drawIcon() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const g = canvas.getContext("2d");
+  g.fillStyle = "#191919";
+  g.beginPath();
+  g.roundRect(12, 12, 232, 232, 52);
+  g.fill();
+  g.lineWidth = 14;
+  g.lineCap = "round";
+  ["#338ced", "#e76624", "#00a888"].forEach((color, i) => {
+    g.strokeStyle = color;
+    g.beginPath();
+    for (let x = 48; x <= 208; x += 4) g.lineTo(x, 76 + i * 52 + 18 * Math.sin(x / 22 + i * 1.6));
+    g.stroke();
+  });
+  return canvas.toDataURL("image/png");
+}
+
+render();
+
+(async () => {
+  if (webSerialAllowed()) offerWebSerial();
+  const desktop = await window.claude?.use("desktop");
+  if (desktop?.childProcess) await startDesktop(desktop);
+  else if (!webSerialAllowed()) await offerInstall(desktop);
+})().catch(console.error);
+</script>
+</body>
+</html>

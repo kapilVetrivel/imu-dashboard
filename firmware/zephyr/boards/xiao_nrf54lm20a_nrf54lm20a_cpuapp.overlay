@@ -1,0 +1,5 @@
+/* The PMIC's LDO1 rail powers the IMU but starts after the sensor driver
+ * would normally probe, so main() initialises the IMU instead. */
+&lsm6ds3tr_c {
+	zephyr,deferred-init;
+};
