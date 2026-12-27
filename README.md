@@ -86,8 +86,13 @@ cd firmware && ~/.platformio/penv/bin/pio run -t upload
 ```
 
 Then run `python3 embed.py` to put the new firmware into `xiao-imu-dashboard.html`. It also
-copies in `path/path-tracer.js` and `flash/flasher.js`; run their tests first
-(`node path/test-path.js`, `node flash/test-flasher.js`).
+copies in `path/path-tracer.js` and `flash/flasher.js`.
+
+After any change, run every test (it needs Node.js, not the board):
+
+```bash
+sh tests/run.sh
+```
 
 This is for the V1 board (LSM6DS3TR-C IMU, onboard CMSIS-DAP debugger). The V2
 board has a different IMU and upload method and needs its own build.
