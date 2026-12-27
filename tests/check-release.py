@@ -15,7 +15,7 @@ legal = (root / "LICENSE").read_text() + "\n" + (root / "THIRD-PARTY-NOTICES.txt
 
 if about.get("version") != version or about.get("notices") != legal:
     sys.exit("The dashboard file is out of date. Run: python3 embed.py")
-for name in ("path/path-tracer.js", "flash/flasher.js"):
+for name in ("path/path-tracer.js", "sound/spectrum.js", "flash/flasher.js"):
     if (root / name).read_text().split("if (typeof module")[0].rstrip() not in page:
         sys.exit(f"{name} in the dashboard file is out of date. Run: python3 embed.py")
 if not notes:

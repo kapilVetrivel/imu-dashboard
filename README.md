@@ -23,6 +23,9 @@ the sensor feels, in your web browser.
 
 *The pictures show example data.*
 
+There is also a **Sound** tab, which shows how loud each pitch around the board is, live. The
+microphone is on only while that tab is open, and the sound itself never leaves the board.
+
 ## What you need
 
 - A **supported board** from the list below
@@ -83,6 +86,7 @@ That's it. Pick up the board and move it!
 | The board isn't in the USB list | Try another cable. Many only charge. |
 | The board isn't in the Bluetooth list | Check the antenna, then turn your computer's Bluetooth off and on and restart Chrome. |
 | It connects, but no data arrives | Press **Install firmware**, and close other programs or tabs using the board. |
+| The **Sound** tab stays empty | Press **Install firmware**. Older firmware can't use the microphone. |
 | The 3D board points the wrong way | Press **Face forward**. If it still looks wrong, press **Calibrate**. |
 | The board slowly turns by itself | This is normal, as the sensor has no compass. Press **Face forward**. |
 
@@ -118,6 +122,7 @@ Built by [Kapil Vetrivel](https://github.com/kapilVetrivel), with help from
   Vogel, the idea behind "Reduce noise"
 - [Zephyr](https://www.zephyrproject.org), [nrfx](https://github.com/NordicSemiconductor/nrfx)
   and [picolibc](https://github.com/picolibc/picolibc), the open-source code inside the firmware
+- [CMSIS-DSP](https://github.com/ARM-software/CMSIS-DSP) by Arm, which works out the sound spectrum
 
 Free to use, change and share under the [MIT License](LICENSE). The open-source code inside
 the firmware keeps [its own licenses](THIRD-PARTY-NOTICES.txt). This project is not made or

@@ -5,11 +5,12 @@ The firmware file inside xiao-imu-dashboard.html also contains the open-source c
 below. Each part keeps its own license.
 
 ------------------------------------------------------------------------------
-1. Zephyr 4.4.0, Arm CMSIS and Nordic start-up code: Apache License 2.0
+1. Zephyr 4.4.0, Arm CMSIS and CMSIS-DSP, and Nordic start-up code: Apache License 2.0
    https://github.com/zephyrproject-rtos/zephyr
 ------------------------------------------------------------------------------
 
 Copyright (C) 2025, Nordic Semiconductor ASA
+Copyright (C) 2010-2023 ARM Limited or its affiliates. All rights reserved.
 Copyright (c) 1997-2010, 2012-2015 Wind River Systems, Inc.
 Copyright (c) 2009-2026 ARM Limited. All rights reserved.
 Copyright (c) 2010, 2013-2014 Wind River Systems, Inc.

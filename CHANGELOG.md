@@ -14,6 +14,8 @@ The version you have is shown at the bottom of the dashboard.
 - Check my board: shows which XIAO is plugged in and whether it works with the dashboard
 - Firmware for the XIAO nRF54L15 Sense and XIAO nRF52840 Sense, not yet tried on real boards
 - The connected board's model is shown at the top
+- Sound: a live spectrum analyser that uses the board's microphone. Install the firmware on
+  your boards again to use it; everything else works without that
 
 ## 1.0.0 (26 December 2026)
 

@@ -10,3 +10,11 @@
 		link-led = &led2; /* blue */
 	};
 };
+
+/* The microphone and its power switch. */
+dmic_dev: &pdm0 {
+	status = "okay";
+};
+&{/msm261d3526hicpm-c-en} {
+	regulator-boot-on;
+};

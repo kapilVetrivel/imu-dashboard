@@ -4,6 +4,7 @@
  * $SIG,dBm*CK: how strongly the board receives the connected computer.
  */
 #include "ble.h"
+#include "mic.h"
 
 #include <string.h>
 #include <zephyr/bluetooth/bluetooth.h>
@@ -17,11 +18,10 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/printk.h>
 
-#define LINE_SIZE   128
 #define QUEUE_LINES 8
 #define SIGNAL_PERIOD_MS 500
 
-K_MSGQ_DEFINE(line_queue, LINE_SIZE, QUEUE_LINES, 1);
+K_MSGQ_DEFINE(line_queue, BLE_LINE_SIZE, QUEUE_LINES, 1);
 
 static const struct gpio_dt_spec led = GPIO_DT_SPEC_GET_OR(DT_ALIAS(link_led), gpios, {0}); /* not on every board */
 
@@ -84,7 +84,15 @@ static void listener_changed(bool enabled, void *ctx)
 	atomic_set(&listening, enabled);
 }
 
+static void received(struct bt_conn *conn, const void *data, uint16_t length, void *ctx)
+{
+	static struct mic_command command;
+
+	mic_receive(&command, data, length);
+}
+
 static struct bt_nus_cb nus_callbacks = {
+	.received = received,
 	.notif_enabled = listener_changed,
 };
 
@@ -149,7 +157,7 @@ static void send_signal(struct bt_conn *conn)
  * hold up the sampling loop. */
 static void sender(void *a, void *b, void *c)
 {
-	char line[LINE_SIZE];
+	char line[BLE_LINE_SIZE];
 	int64_t next_signal = 0;
 
 	while (1) {
@@ -172,7 +180,7 @@ K_THREAD_DEFINE(ble_sender, 2048, sender, NULL, NULL, NULL, 5, 0, 0);
 
 void ble_send_line(const char *line)
 {
-	char item[LINE_SIZE];
+	char item[BLE_LINE_SIZE];
 
 	if (!atomic_get(&listening)) {
 		return;

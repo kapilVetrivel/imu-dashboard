@@ -2,4 +2,4 @@ cmake_minimum_required(VERSION 3.20)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(imu_stream)
 
-target_sources(app PRIVATE ../src/main.c ../src/imu.c ../src/ble.c)
+target_sources(app PRIVATE ../src/main.c ../src/imu.c ../src/ble.c ../src/mic.c ../src/spectrum.c)

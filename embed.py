@@ -1,4 +1,4 @@
-"""Puts the path tracer, the firmware installers, the board list, the built firmware, the version and the
+"""Puts the path tracer, the spectrum reader, the firmware installers, the board list, the built firmware, the version and the
 licenses into xiao-imu-dashboard.html, which must stay a single file."""
 import base64
 import json
@@ -49,7 +49,7 @@ if any(not hexes[kind].exists() or s.stat().st_mtime > hexes[kind].stat().st_mti
              "cd firmware && ~/.platformio/penv/bin/pio run")
 
 html = PAGE.read_text()
-for name in ("path/path-tracer.js", "flash/flasher.js", "flash/serial-installer.js", "flash/boards.js"):
+for name in ("path/path-tracer.js", "sound/spectrum.js", "flash/flasher.js", "flash/serial-installer.js", "flash/boards.js"):
     html = put(html, name, (ROOT / name).read_text().split("if (typeof module")[0])
 built = date.fromtimestamp(max(h.stat().st_mtime for h in hexes.values())).isoformat()
 images = {}

@@ -46,6 +46,15 @@ about a second and pause for half a second at each corner: drift is corrected at
 pause, and small rings mark them. Calibrate first. See [the path notes](../path/NOTES.md) for the method and
 accuracy.
 
+The "Sound" tab is a spectrum analyser for the board's microphone, from 30 Hz to 15 kHz.
+
+- Upper picture: the level at each frequency now. Lower picture: the last ten seconds.
+- "Loudest tone" appears only when one frequency stands at least 20 dB above the typical level.
+- Levels are in dB below the loudest sine wave the microphone data can hold (dBFS). They are
+  not calibrated sound pressure levels.
+- On the nRF54LM20A, tones of 1, 3 and 8 kHz from a speaker read about 0.1% low, which comes
+  from the chip's clock.
+
 ## Set up more boards
 
 Press "Install firmware" in `xiao-imu-dashboard.html`, plug in a board and choose it. It
@@ -64,9 +73,9 @@ cd firmware && ~/.platformio/penv/bin/pio run
 ```
 
 Then run `python3 embed.py` to put the new firmware into `xiao-imu-dashboard.html`. It also
-copies in `path/path-tracer.js` and the files from `flash/`.
+copies in `path/path-tracer.js`, `sound/spectrum.js` and the files from `flash/`.
 
-After any change, run every test (it needs Node.js, not the board):
+After any change, run every test (it needs Node.js and a C compiler, not the board):
 
 ```bash
 sh tests/run.sh
@@ -105,6 +114,16 @@ part number decides which firmware it gets. `flash/serial-installer.js` does the
 its bootloader and Web Serial. `flash/boards.js` tells boards apart for "Check my board".
 
 - Range: ±8 g and ±2000 °/s.
+- Sound: USB is too slow for the microphone's data, so the board works out the spectrum itself.
+  `firmware/src/mic.c` keeps the last 65 ms at 31,250 samples a second. `firmware/src/spectrum.c`
+  applies a Hann window and a 2048-point FFT from Arm's CMSIS-DSP, and reduces the result to 110
+  bands: single 15 Hz bins up to about 350 Hz, then 16 per octave. `sound/spectrum.js` reads them.
+- The page asks for sound by sending `$MIC,1*5A` every two seconds; the board stops 6 seconds
+  after the last request, or at `$MIC,0*5B`. Meanwhile two readings and one `$MIC` line go
+  out together every 41 ms, which keeps the quiet time that the USB bridge needs.
+- `sound/test-spectrum.js` compiles the board's `spectrum.c` for the computer (it needs `cc`)
+  and checks it with made-up tones. audioMotion-analyzer was considered for the page, but its AGPL
+  license doesn't fit this MIT project and it needs the raw sound.
 - The board sends uncalibrated values; only `xiao-imu-dashboard.html` can correct them.
 - Keep the rate near 50 Hz unless you re-measure delay. The board's USB serial bridge
   holds data back for seconds when the gaps between lines get short (100 Hz did this).
@@ -113,7 +132,7 @@ its bootloader and Web Serial. `flash/boards.js` tells boards apart for "Check m
   Service, at the same time as USB. Twice a second it
   adds `$SIG,dBm*CK`, the strength at which the board receives the computer, because web
   pages can't read that themselves. There is no pairing or encryption: anyone in range
-  can connect and read the sensor values.
+  can connect and read the sensor values, or turn on the microphone and read its spectrum.
 
 ## Older versions
 

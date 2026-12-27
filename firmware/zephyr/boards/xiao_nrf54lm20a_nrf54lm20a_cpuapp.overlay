@@ -10,3 +10,8 @@
 		link-led = &blue_led;
 	};
 };
+
+/* The microphone. Its power comes on with the IMU's. */
+dmic_dev: &pdm20 {
+	status = "okay";
+};
