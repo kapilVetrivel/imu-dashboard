@@ -1,9 +1,9 @@
-# Tests every change. When a version tag such as v1.0.0 is pushed, also publishes a release.
+# Tests every change. When VERSION on the main branch has a new number, also publishes it as
+# a release, with the dashboard file attached.
 name: Test and release
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
 permissions:
   contents: read
@@ -15,17 +15,22 @@ jobs:
       - run: sh tests/run.sh
       - run: python3 tests/check-release.py
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push'
     needs: test
     runs-on: ubuntu-latest
+    concurrency: release
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Publish the release
+      - name: Publish a release if this version is new
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 tests/check-release.py "$GITHUB_REF_NAME" > notes.md
-          gh release create "$GITHUB_REF_NAME" xiao-imu-dashboard.html THIRD-PARTY-NOTICES.txt \
-            --verify-tag --title "Version ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          version="$(cat VERSION)"
+          if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' > released.txt; then
+            if grep -qxF "v$version" released.txt; then echo "Version $version is already out."; exit 0; fi
+          else exit 1; fi
+          python3 tests/check-release.py > notes.md
+          gh release create "v$version" xiao-imu-dashboard.html THIRD-PARTY-NOTICES.txt \
+            --target "$GITHUB_SHA" --title "Version $version" --notes-file notes.md

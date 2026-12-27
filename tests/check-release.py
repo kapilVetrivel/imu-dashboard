@@ -1,5 +1,5 @@
 """Checks that VERSION, CHANGELOG.md, the notices and the dashboard file agree, then prints
-the release notes. Run: python3 tests/check-release.py [tag, such as v1.0.0]"""
+the release notes. Run: python3 tests/check-release.py"""
 import json
 import re
 import sys
@@ -13,8 +13,6 @@ about = json.loads(about[1]) if about else {}
 notes = re.search(rf"^## {re.escape(version)} .*?\n(.*?)(?=^## |\Z)", (root / "CHANGELOG.md").read_text(), re.M | re.S)
 legal = (root / "LICENSE").read_text() + "\n" + (root / "THIRD-PARTY-NOTICES.txt").read_text()
 
-if len(sys.argv) > 1 and sys.argv[1] != f"v{version}":
-    sys.exit(f"The tag is {sys.argv[1]}, but VERSION says {version}.")
 if about.get("version") != version or about.get("notices") != legal:
     sys.exit("The dashboard file is out of date. Run: python3 embed.py")
 for name in ("path/path-tracer.js", "flash/flasher.js"):

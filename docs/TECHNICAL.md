@@ -79,9 +79,10 @@ board has a different IMU and upload method and needs its own build.
 1. Put the new number in `VERSION` and describe the change in `CHANGELOG.md`.
 2. If firmware libraries changed, update `THIRD-PARTY-NOTICES.txt`.
 3. Run `python3 embed.py`, `sh tests/run.sh` and `python3 tests/check-release.py`.
-4. Commit, add a tag with the same number, such as `v1.0.1`, and push both.
+4. Commit and push to `main`.
 
-GitHub then runs the tests and publishes the release with the dashboard file attached.
+GitHub then runs the tests, adds the tag and publishes the release with the dashboard file
+attached. A push that leaves `VERSION` alone only runs the tests.
 
 ## How it works
 
