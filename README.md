@@ -16,15 +16,20 @@ the sensor feels, in your web browser.
 
 ## What you can do
 
-| See how it is tilted | Draw in the air | Watch the sensor |
-|:---:|:---:|:---:|
-| <img src="docs/orientation.png" alt="3D board with angles" width="270"> | <img src="docs/path.png" alt="A triangle drawn in the air" width="270"> | <img src="docs/data.png" alt="Live graphs" width="270"> |
-| Turn the board and the 3D picture follows | Move your hand and see the path in 3D | Live graphs of every movement |
+| See how it is tilted | Draw in the air |
+|:---:|:---:|
+| <img src="docs/orientation.png" alt="3D board with angles" width="400"> | <img src="docs/path.png" alt="A triangle drawn in the air" width="400"> |
+| Turn the board and the 3D picture follows | Move your hand and see the path in 3D |
+
+| See the sounds around it | Watch the sensor |
+|:---:|:---:|
+| <img src="docs/sound.png" alt="Loudness of each pitch, now and over the last ten seconds" width="400"> | <img src="docs/data.png" alt="Live graphs" width="400"> |
+| See how loud each pitch is, live | Live graphs of every movement |
 
 *The pictures show example data.*
 
-There is also a **Sound** tab, which shows how loud each pitch around the board is, live. The
-microphone is on only while that tab is open, and the sound itself never leaves the board.
+The microphone is on only while the **Sound** tab is open, and the sound itself never leaves
+the board.
 
 ## What you need
 
@@ -58,7 +63,7 @@ the board, replacing what was there. You only do it once per board, and it takes
 
 **3. Press "USB cable"** and choose your board.
 
-![The start screen, with the Bluetooth, USB cable and Install firmware buttons](docs/connect.png)
+![The start screen, with the Bluetooth, USB cable, Check my board and Install firmware buttons](docs/connect.png)
 
 **4. Press "Calibrate"** and follow the pictures. It takes about a minute and makes everything
 more accurate.
