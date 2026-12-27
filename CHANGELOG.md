@@ -9,7 +9,7 @@ Versions are numbered like 1.2.3:
 
 The version you have is shown at the bottom of the dashboard.
 
-## Next version (not released yet)
+## 1.1.0 (27 December 2026)
 
 - Check my board: shows which XIAO is plugged in and whether it works with the dashboard
 - Firmware for the XIAO nRF54L15 Sense and XIAO nRF52840 Sense, not yet tried on real boards
